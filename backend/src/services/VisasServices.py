@@ -75,7 +75,8 @@ class VisaServices:
 
         passport_broker_url = f"{self.passport_broker_url}/admin/ga4gh/passport/v1/visas/{visa_uuid}"
 
-        requests.delete(url=passport_broker_url)
+        response = requests.delete(url=passport_broker_url, timeout=15)
+        response.raise_for_status()
 
         return visa_uuid
 
@@ -84,10 +85,8 @@ class VisaServices:
             f"{self.passport_broker_url}/admin/ga4gh/passport/v1/visas"
         )
 
-        response = requests.get(url=passport_broker_url)
-
-        if not response or "error" in response:
-            return []
+        response = requests.get(url=passport_broker_url, timeout=15)
+        response.raise_for_status()
 
         passport_visas = response.json()
 
@@ -96,10 +95,10 @@ class VisaServices:
     async def get_by_id(self, visa_uuid: str) -> AssertedVisaModel:
         passport_broker_url = f"{self.passport_broker_url}/admin/ga4gh/passport/v1/visas/{visa_uuid}"
 
-        response = requests.get(url=passport_broker_url)
-
-        if not response or "error" in response:
+        response = requests.get(url=passport_broker_url, timeout=15)
+        if response.status_code == 404:
             return {}
+        response.raise_for_status()
 
         response = response.json()
 

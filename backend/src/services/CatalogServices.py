@@ -439,37 +439,33 @@ class CatalogServices:
         if not collection_record:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid collection record id!")
 
-        if user_id not in collection_record.inserted_by:
+        collection_owner_id = (collection_record.inserted_by or "").split(":", 1)[0]
+        if user_id != collection_owner_id:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Insuficient privileges for this operation. Only collection owners can delete collections")
         
-        accessRequestService = AccessRequestServices()
-
-        filters = AccessRequestSearchPayload(
-            collection_id=collection_record.id
-        )
-
-        access_requests = await accessRequestService.search_by_owner_and_collections(payload=filters)
-
-        if access_requests:
-            for item in access_requests:
-                await accessRequestService.delete_access_request(
-                    user_id=user_id, 
-                    document_id=item.id
-                )
-
         visas = await visaServices.list_all()
 
         visa_name = f"{collection_record.id}:{collection_record.collection_name}"
 
-        collection_visa = [ visa for visa in visas if visa.visaName == visa_name ]
+        collection_visas = [visa for visa in visas if visa.visaName == visa_name]
 
-        target_visa = collection_visa[0] if collection_visa else None
+        for collection_visa in collection_visas:
+            # Revoke each matching visa from its users and credentials before deleting it.
+            await visaServices.delete_visa(visa_uuid=collection_visa.id)
 
-        if target_visa:
-            # list users with this visa
-            # revoke this visa from all users that have it
-            # delete visa (already includes the previous steps)
-            await visaServices.delete_visa(visa_uuid=target_visa.id)
+        accessRequestService = AccessRequestServices()
+        access_request_filters = AccessRequestSearchPayload(
+            collection_id=collection_record.id
+        )
+        access_requests = await accessRequestService.search_by_owner_and_collections(
+            payload=access_request_filters
+        )
+
+        for access_request in access_requests:
+            await accessRequestService.delete_access_request(
+                user_id=user_id,
+                document_id=access_request.id,
+            )
 
         # deny all the access requests to this collection
 

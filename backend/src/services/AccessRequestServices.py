@@ -423,23 +423,12 @@ class AccessRequestServices:
         return parsed_results
 
     async def delete_access_request(self, user_id: str, document_id: str) -> str:
-        from services.UserServices import UserServices
-
-        userServices = UserServices()
-
         access_request = await self.get_by_id(document_id=document_id)
 
         if not access_request:
             raise HTTPException(status_code=400, detail="Invalid request id")
 
-        owner_details = await userServices.list_info_by_user_id(
-            user_uuid=access_request.owner_id
-        )
-        requestor_details = await userServices.list_info_by_user_id(
-            user_uuid=access_request.requested_by
-        )
-
-        if user_id not in [owner_details.id, requestor_details.id]:
+        if user_id not in [access_request.owner_id, access_request.requested_by]:
             raise HTTPException(
                 status_code=401,
                 detail="Unauthorized operation: user can not delete this access request",

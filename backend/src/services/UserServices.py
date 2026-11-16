@@ -417,8 +417,11 @@ class UserServices:
         )
 
         response = requests.put(
-            url=passport_broker_url, json=new_passport_payload.model_dump()
+            url=passport_broker_url,
+            json=new_passport_payload.model_dump(),
+            timeout=15,
         )
+        response.raise_for_status()
 
         await self.couchbaseRepo.upsert_document(
             collection_name="visa",
