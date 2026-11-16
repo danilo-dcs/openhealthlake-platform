@@ -250,11 +250,12 @@ const openItemInfoDialog = (data: CatalogCollectionRecord) => {
   const dialogRef = dialog.open(InfoContent, dialogSpecs)
 }
 
-const openRequestAccessDialog = (data: CatalogCollectionRecord) => {
+const openCollectionAccessDialog = (data: CatalogCollectionRecord) => {
+  const isOwner = Boolean(user_id.value && data.inserted_by.split(':', 1)[0] === user_id.value)
   const dialogSpecs = {
     props: {
       ...dialogDefaultProps,
-      header: 'Access Request',
+      header: isOwner ? 'Access Control' : 'Access Request',
       closable: true,
       style: { width: '85vw', maxWidth: '90rem' },
       breakpoints: { '960px': '90vw', '640px': '96vw' },
@@ -264,26 +265,7 @@ const openRequestAccessDialog = (data: CatalogCollectionRecord) => {
     onClose: () => {},
   }
 
-  const dialogRef = dialog.open(RequestAccessContent, dialogSpecs)
-  // const dialogRef = dialog.open(AccessRequestDialogContent, dialogSpecs)
-}
-
-const openAccessControlDialog = (data: CatalogCollectionRecord) => {
-  const dialogSpecs = {
-    props: {
-      ...dialogDefaultProps,
-      header: 'Access Control',
-      style: {
-        width: '50vw',
-      },
-    },
-    templates: {},
-    data: data,
-    onClose: () => {},
-  }
-
-  const dialogRef = dialog.open(ControlAccessContent, dialogSpecs)
-  // const dialogRef = dialog.open(AccessControlDialogContent, dialogSpecs)
+  dialog.open(isOwner ? ControlAccessContent : RequestAccessContent, dialogSpecs)
 }
 
 const openDeleteCollectionDialog = (data: CatalogCollectionRecord) => {
@@ -593,7 +575,7 @@ const fetchUserCollectionCatalog = async () => {
               "
               id="reques-access-btn"
               icon="pi pi-key"
-              @click="openRequestAccessDialog(data)"
+              @click="openCollectionAccessDialog(data)"
               severity="secondary"
               size="small"
               rounded
@@ -603,22 +585,12 @@ const fetchUserCollectionCatalog = async () => {
               v-if="user_id && data.inserted_by.includes(user_id)"
               id="invite-collaborator-btn"
               icon="pi pi-user-plus"
-              @click="openRequestAccessDialog(data)"
+              @click="openCollectionAccessDialog(data)"
               severity="secondary"
               size="small"
               rounded
-              v-tooltip.bottom="'Access Control'"
+              v-tooltip.bottom="'Manage Access'"
             />
-            <!-- <Button
-              v-if="user_id && data.inserted_by.includes(user_id)"
-              id="grant-access-btn"
-              icon="pi pi-users"
-              @click="openAccessControlDialog(data)"
-              severity="secondary"
-              size="small"
-              rounded
-              v-tooltip.bottom="'Access Control'"
-            /> -->
             <Button
               v-if="user_id && data.inserted_by.includes(user_id)"
               id="delete-collection-btn"

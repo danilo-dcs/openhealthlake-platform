@@ -1,41 +1,40 @@
 <!-- ControlAccessContent -->
 
 <script setup lang="ts">
-import DataView from 'primevue/dataview'
 import Button from 'primevue/button'
 import Toast from 'primevue/toast'
-import Chip from 'primevue/chip'
-import Tag from 'primevue/tag'
-
-import { onMounted, ref, inject, nextTick, type Ref, computed } from 'vue'
+import { onMounted, ref, inject, type Ref, computed } from 'vue'
 import type { DynamicDialogInstance } from 'primevue/dynamicdialogoptions'
 import { useToast } from 'primevue'
+import moment from 'moment'
 
 import type { CatalogCollectionRecord } from '@/shared/interfaces/http/CatalogCollectionResponse'
-
 import type { AccessRequestSearchPayload } from '@/shared/interfaces/http/AccessRequestSearchPayload'
 import type {
   AccessRequestModel,
   AccessRequestSearchResponse,
 } from '@/shared/interfaces/http/AccessRequestSearchResponse'
-import moment from 'moment'
-
 import { useUserStore } from '@/stores/userStore'
 import { apiRequestHandler } from '@/shared/api/apiRequestHandler'
 
-const userStore = useUserStore()
-
 const dialogRef = inject('dialogRef') as Ref<DynamicDialogInstance>
-
+const userStore = useUserStore()
 const toast = useToast()
 const user_id = computed(() => userStore.userId)
 
 const collection = ref<CatalogCollectionRecord>()
-
 const latestAccessRequests = ref<AccessRequestModel[]>([])
-
-const loadingGrantButton = ref<boolean>(false)
-const loadingRevokeButton = ref<boolean>(false)
+const pendingRequests = computed(() =>
+  latestAccessRequests.value.filter((request) => request.status === statusOptions.requested),
+)
+const approvedUsers = computed(() =>
+  latestAccessRequests.value.filter((request) => request.status === statusOptions.granted),
+)
+const inviteEmail = ref('')
+const inviteButtonLoading = ref(false)
+const loadingGrantButton = ref(false)
+const loadingRevokeButton = ref(false)
+const loadingRequests = ref(false)
 
 const statusOptions = {
   requested: 'requested',
@@ -43,207 +42,216 @@ const statusOptions = {
   revoked: 'revoked',
 }
 
-// LIFECYCLE
-
 onMounted(() => {
-  const param = dialogRef.value.data
-  collection.value = param as CatalogCollectionRecord
-
-  refreshList()
+  collection.value = dialogRef.value.data as CatalogCollectionRecord
+  void refreshList()
 })
 
-// ACTIONS
-const getStatusColor = (status: string): string => {
-  return status === statusOptions.granted
-    ? 'bg-emerald-500'
-    : status === statusOptions.requested
-      ? 'bg-amber-400'
-      : 'bg-red-400'
-}
-
-const refreshList = () => {
-  fetchAccessRequestData()
-}
-
-const formatUnixDate = (timestamp: number): string => {
-  return moment.unix(timestamp).format('YYYY-MM-DD')
-}
+const formatUnixDate = (timestamp: number): string => moment.unix(timestamp).format('YYYY-MM-DD')
 
 const filterAccessRequestPerUser = (data: AccessRequestSearchResponse): AccessRequestModel[] => {
-  if (data.access_requests.length === 0) {
-    return [] as AccessRequestModel[]
-  }
+  const latestByUser = new Map<string, AccessRequestModel>()
 
-  const unique_ids = new Set(data.access_requests.map((item) => item.requested_by))
-
-  const requestor_ids = [...unique_ids]
-
-  let access_requests = [] as AccessRequestModel[]
-
-  requestor_ids.forEach((id) => {
-    const access_per_user = data.access_requests.filter((item) => item.requested_by === id)
-
-    const ordered_per_user = access_per_user.sort(
-      (item1, item2) => item2.requested_at - item1.requested_at,
+  for (const request of data.access_requests ?? []) {
+    const previous = latestByUser.get(request.requested_by)
+    const isNewer = previous && (
+      request.requested_at > previous.requested_at ||
+      (request.requested_at === previous.requested_at && request.id.localeCompare(previous.id) > 0)
     )
-
-    access_requests.push(ordered_per_user[0])
-  })
-
-  access_requests = access_requests.filter((item) => item.status !== statusOptions.revoked)
-
-  return access_requests
-}
-
-const grantAccessAction = async (data: AccessRequestModel) => {
-  loadingGrantButton.value = true
-
-  await grantAccessRequest(data.id)
-
-  loadingGrantButton.value = false
-  toast.add({
-    severity: 'success',
-    summary: 'Success',
-    detail: 'Access granted',
-    life: 4000,
-  })
-  refreshList()
-}
-
-const revokeAccessAction = async (data: AccessRequestModel) => {
-  loadingRevokeButton.value = true
-
-  await revokeAccessRequest(data.id)
-
-  loadingRevokeButton.value = false
-
-  toast.add({
-    severity: 'success',
-    summary: 'Success',
-    detail: 'Access revoked',
-    life: 4000,
-  })
-  refreshList()
-}
-
-// API REQUESTS
-
-const fetchAccessRequestData = async () => {
-  const url = '/access-request/search'
-
-  const body: AccessRequestSearchPayload = {
-    collection_id: collection.value?.id,
-    owner_id: user_id.value || undefined,
+    if (!previous || isNewer) {
+      latestByUser.set(request.requested_by, request)
+    }
   }
 
-  const responseData = await apiRequestHandler<AccessRequestSearchResponse>(url, 'POST', body)
-
-  latestAccessRequests.value = filterAccessRequestPerUser(responseData)
+  return [...latestByUser.values()]
+    .filter((request) => request.status !== statusOptions.revoked)
+    .sort((a, b) => b.requested_at - a.requested_at)
 }
 
-const grantAccessRequest = async (access_request_id: string) => {
-  const url = '/access-request/grant'
-
-  const body = { access_request_id }
-
-  await apiRequestHandler<AccessRequestSearchResponse>(url, 'POST', body)
-
-  refreshList()
+const refreshList = async () => {
+  loadingRequests.value = true
+  try {
+    const body: AccessRequestSearchPayload = {
+      collection_id: collection.value?.id,
+      owner_id: user_id.value || undefined,
+    }
+    const response = await apiRequestHandler<AccessRequestSearchResponse>('/access-request/search', 'POST', body)
+    latestAccessRequests.value = filterAccessRequestPerUser(response)
+  } catch (error) {
+    toast.add({
+      severity: 'error',
+      summary: 'Unable to load access requests',
+      detail: error instanceof Error ? error.message : String(error),
+      life: 5000,
+    })
+  } finally {
+    loadingRequests.value = false
+  }
 }
 
-const revokeAccessRequest = async (access_request_id: string) => {
-  const url = '/access-request/revoke'
+const inviteCollaborator = async () => {
+  const email = inviteEmail.value.trim()
+  if (!email || !collection.value?.id) return
 
-  const body = { access_request_id }
+  inviteButtonLoading.value = true
+  try {
+    const response = await apiRequestHandler<{ message: string }>(
+      '/access-request/invite',
+      'POST',
+      { collection_id: collection.value.id, email },
+    )
+    toast.add({ severity: 'success', summary: 'Collaborator added', detail: response.message, life: 4000 })
+    inviteEmail.value = ''
+    await refreshList()
+  } catch (error) {
+    toast.add({
+      severity: 'error',
+      summary: 'Unable to add collaborator',
+      detail: error instanceof Error ? error.message : String(error),
+      life: 5000,
+    })
+  } finally {
+    inviteButtonLoading.value = false
+  }
+}
 
-  await apiRequestHandler<AccessRequestSearchResponse>(url, 'POST', body)
+const updateAccess = async (request: AccessRequestModel, action: 'grant' | 'revoke') => {
+  const isGrant = action === 'grant'
+  const isReject = action === 'revoke' && request.status === statusOptions.requested
+  if (isGrant) loadingGrantButton.value = true
+  else loadingRevokeButton.value = true
 
-  refreshList()
+  try {
+    await apiRequestHandler(`/access-request/${action}`, 'POST', { access_request_id: request.id })
+    toast.add({
+      severity: 'success',
+      summary: isGrant ? 'Access granted' : isReject ? 'Request rejected' : 'Access revoked',
+      detail: isGrant ? 'Access granted' : isReject ? 'Access request rejected' : 'Access revoked',
+      life: 4000,
+    })
+    await refreshList()
+  } catch (error) {
+    toast.add({
+      severity: 'error',
+      summary: isGrant ? 'Unable to grant access' : isReject ? 'Unable to reject request' : 'Unable to revoke access',
+      detail: error instanceof Error ? error.message : String(error),
+      life: 5000,
+    })
+  } finally {
+    loadingGrantButton.value = false
+    loadingRevokeButton.value = false
+  }
 }
 </script>
 
 <template>
   <Toast />
-  <DataView :value="latestAccessRequests" data-key="collection">
-    <template #empty> No Access Requests </template>
-    <template #list="slotProps">
-      <div class="flex flex-col">
-        <div v-for="(item, index) in slotProps.items" :key="index" class="hover:bg-gray-50">
-          <div
-            class="flex flex-col sm:flex-row sm:items-center p-6 gap-4"
-            :class="{ 'border-t border-surface-200 dark:border-surface-700': index !== 0 }"
-          >
-            <div class="flex flex-col md:flex-row justify-between md:items-center flex-1 gap-6">
-              <div class="flex items-center">
-                <div class="w-1 h-12 mr-4" :class="getStatusColor(item.status)"></div>
-                <div>
-                  <span class="font-medium text-surface-500 dark:text-surface-400 text-sm"
-                    >Email:</span
-                  >
-                  <div class="text-lg font-medium mt-2">{{ item.requestor_email }}</div>
-                </div>
-              </div>
+  <div class="flex flex-col gap-5">
+    <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 class="text-lg font-semibold text-gray-900">Invite a collaborator</h2>
+      <p class="mt-1 text-sm text-gray-500">Add an existing OpenHealthLake user to this collection by email.</p>
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="inviteCollaborator">
+        <input
+          v-model="inviteEmail"
+          type="email"
+          required
+          autocomplete="email"
+          placeholder="user@example.com"
+          aria-label="Collaborator email"
+          class="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-200"
+        />
+        <Button
+          type="submit"
+          label="Add"
+          icon="pi pi-user-plus"
+          :loading="inviteButtonLoading"
+          :disabled="inviteButtonLoading || !inviteEmail.trim()"
+        />
+      </form>
+    </article>
 
-              <div class="flex items-center">
-                <div>
-                  <span class="font-medium text-surface-500 dark:text-surface-400 text-sm"
-                    >Status:</span
-                  >
-                  <div>
-                    <Chip
-                      :label="String(item.status).toUpperCase()"
-                      class="text-white"
-                      :class="getStatusColor(item.status)"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div class="flex items-center">
-                <div>
-                  <span class="font-medium text-surface-500 dark:text-surface-400 text-sm">
-                    {{ item.status === statusOptions.granted ? 'Granted at:' : 'Requested at:' }}
-                  </span>
-                  <div>
-                    <Tag :value="formatUnixDate(Number(item.requested_at))" />
-                  </div>
-                </div>
-              </div>
-
-              <div class="flex items-center">
-                <div>
-                  <span class="font-medium text-surface-500 dark:text-surface-400 text-sm"
-                    >Actions:</span
-                  >
-                  <div class="flex flex-row-reverse md:flex-row gap-2">
-                    <Button
-                      v-if="item.status === statusOptions.requested"
-                      class="text-green-500 bg-green-50 border-green-500 hover:bg-green-100"
-                      icon="pi pi-check"
-                      outlined
-                      :loading="loadingGrantButton"
-                      :disabled="loadingRevokeButton"
-                      v-tooltip.bottom="'Grant access'"
-                      @click="grantAccessAction(item)"
-                      size="small"
-                    ></Button>
-                    <Button
-                      class="text-red-500 bg-red-50 border-red-500 hover:bg-red-100"
-                      icon="pi pi-times"
-                      outlined
-                      v-tooltip.bottom="'Revoke/Reject access'"
-                      :loading="loadingRevokeButton"
-                      :disabled="loadingGrantButton"
-                      @click="revokeAccessAction(item)"
-                      size="small"
-                    ></Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+    <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+      <div class="mb-4">
+        <h2 class="text-lg font-semibold text-gray-900">Access requests</h2>
+        <p class="mt-1 text-sm text-gray-500">Review and respond to users requesting access to this collection.</p>
       </div>
-    </template>
-  </DataView>
+
+      <p v-if="loadingRequests && latestAccessRequests.length === 0" class="py-6 text-center text-sm text-gray-500" role="status">
+        Loading access requests…
+      </p>
+      <p v-else-if="pendingRequests.length === 0" class="rounded-lg bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+        No pending access requests.
+      </p>
+      <ul v-else class="divide-y divide-gray-100">
+        <li
+          v-for="request in pendingRequests"
+          :key="request.id"
+          class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="min-w-0">
+            <p class="break-all text-sm font-medium text-gray-900">{{ request.requestor_email }}</p>
+            <p class="mt-1 text-xs text-gray-500">Requested {{ formatUnixDate(request.requested_at) }}</p>
+          </div>
+          <div class="flex shrink-0 gap-2">
+            <Button
+              label="Grant access"
+              icon="pi pi-check"
+              severity="success"
+              outlined
+              size="small"
+              :loading="loadingGrantButton"
+              :disabled="loadingRevokeButton"
+              @click="updateAccess(request, 'grant')"
+            />
+            <Button
+              label="Reject request"
+              icon="pi pi-times"
+              severity="danger"
+              outlined
+              size="small"
+              :loading="loadingRevokeButton"
+              :disabled="loadingGrantButton"
+              @click="updateAccess(request, 'revoke')"
+            />
+          </div>
+        </li>
+      </ul>
+    </article>
+
+    <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+      <div class="mb-4">
+        <h2 class="text-lg font-semibold text-gray-900">Users with access</h2>
+        <p class="mt-1 text-sm text-gray-500">Collaborators and approved users who can access this collection.</p>
+      </div>
+
+      <p v-if="loadingRequests && latestAccessRequests.length === 0" class="py-6 text-center text-sm text-gray-500" role="status">
+        Loading collaborators…
+      </p>
+      <p v-else-if="approvedUsers.length === 0" class="rounded-lg bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+        No users currently have access.
+      </p>
+      <ul v-else class="divide-y divide-gray-100">
+        <li
+          v-for="request in approvedUsers"
+          :key="request.id"
+          class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="min-w-0">
+            <p class="break-all text-sm font-medium text-gray-900">{{ request.requestor_email }}</p>
+            <p class="mt-1 text-xs text-gray-500">Access granted {{ formatUnixDate(request.requested_at) }}</p>
+          </div>
+          <Button
+            label="Revoke access"
+            icon="pi pi-times"
+            severity="danger"
+            outlined
+            size="small"
+            :loading="loadingRevokeButton"
+            :disabled="loadingGrantButton"
+            @click="updateAccess(request, 'revoke')"
+          />
+        </li>
+      </ul>
+    </article>
+  </div>
 </template>

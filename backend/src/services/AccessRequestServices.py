@@ -1,4 +1,5 @@
 from typing import List
+import time
 
 from fastapi import HTTPException
 import uuid6
@@ -25,6 +26,21 @@ class AccessRequestServices:
         self.queryBuilder = CouchbaseQueryBuilder(
             scope=self.scope, collection="access_requests"
         )
+
+    async def _next_access_request_timestamp(
+        self, collection_id: str, requested_by: str
+    ) -> int:
+        existing_requests = await self.search_by_owner_and_collections(
+            AccessRequestSearchPayload(
+                collection_id=collection_id,
+                requested_by=requested_by,
+            )
+        )
+        latest_timestamp = max(
+            (request.requested_at or 0 for request in existing_requests),
+            default=0,
+        )
+        return max(int(time.time()), latest_timestamp + 1)
 
     async def invite_collaborator(
         self, payload: InviteCollaboratorPayload, owner_id: str
@@ -80,6 +96,27 @@ class AccessRequestServices:
             user_uuid=invited_user.id, visa_uuids=[target_visa.id]
         )
 
+        owner_email = (collection.inserted_by or "").partition(":")[2]
+
+        access_record = CouchbaseAccessRequestModel(
+            id=str(uuid6.uuid7()),
+            collection_id=collection.id,
+            requested_by=invited_user.id,
+            owner_id=owner_id,
+            requested_at=await self._next_access_request_timestamp(
+                collection.id, invited_user.id
+            ),
+            owner_email=owner_email,
+            requestor_email=invited_user.email,
+            status="granted",
+        )
+        
+        await self.couchbaseRepo.create_document(
+            collection_name="access_requests",
+            key=access_record.id,
+            value=access_record.model_dump(exclude_none=True, exclude_unset=True),
+        )
+
         mailing_client = MailingClient()
         mailing_client.add_subject(
             f"You were added as a collaborator to {collection.collection_name}"
@@ -102,12 +139,10 @@ class AccessRequestServices:
     ) -> CouchbaseAccessRequestModel:
         from services.CatalogServices import CatalogServices
         from services.UserServices import UserServices
-        from shared.handlers.TimeHandler import TimeHandler
         from shared.handlers.MailingClient import MailingClient
 
         catalogServices = CatalogServices()
         userServices = UserServices()
-        timeHandler = TimeHandler()
 
         owner_details = await userServices.list_info_by_user_id(
             user_uuid=payload.owner_id
@@ -135,8 +170,8 @@ class AccessRequestServices:
             owner_email=owner_details.email,
             requested_by=requestor_details.id,
             requestor_email=requestor_details.email,
-            requested_at=int(
-                float(timeHandler.datetime_to_unix_timestamp(timeHandler.utc_now()))
+            requested_at=await self._next_access_request_timestamp(
+                payload.collection_id, requestor_details.id
             ),
             status="requested",
         )
@@ -175,12 +210,10 @@ class AccessRequestServices:
     async def grant_access(self, payload: GrantAccessRequestPayload, user_id: str):
         from services.UserServices import UserServices
         from services.CatalogServices import CatalogServices
-        from shared.handlers.TimeHandler import TimeHandler
         from shared.handlers.MailingClient import MailingClient
 
         userServices = UserServices()
         catalogServices = CatalogServices()
-        timeHandler = TimeHandler()
 
         access_request = await self.get_by_id(document_id=payload.access_request_id)
 
@@ -242,10 +275,18 @@ class AccessRequestServices:
         updated_access_request = access_request.model_copy()
 
         updated_access_request.status = "granted"
-        updated_access_request.requested_at = int(
-            float(timeHandler.datetime_to_unix_timestamp(timeHandler.utc_now()))
+        updated_access_request.requested_at = await self._next_access_request_timestamp(
+            access_request.collection_id, access_request.requested_by
         )
         updated_access_request.id = str(uuid6.uuid7())
+
+        await self.couchbaseRepo.create_document(
+            collection_name="access_requests",
+            key=updated_access_request.id,
+            value=updated_access_request.model_dump(
+                exclude_none=True, exclude_unset=True
+            ),
+        )
 
         mailing_client = MailingClient()
 
@@ -257,25 +298,15 @@ class AccessRequestServices:
         
         mailing_client.send_email(updated_access_request.requestor_email)
 
-        await self.couchbaseRepo.create_document(
-            collection_name="access_requests",
-            key=updated_access_request.id,
-            value=updated_access_request.model_dump(
-                exclude_none=True, exclude_unset=True
-            ),
-        )
-
         return updated_access_request
 
     async def revoke_access(self, payload: RevokeAccessRequestPayload, user_id: str):
         from services.UserServices import UserServices
         from services.CatalogServices import CatalogServices
-        from shared.handlers.TimeHandler import TimeHandler
         from shared.handlers.MailingClient import MailingClient
 
         userServices = UserServices()
         catalogServices = CatalogServices()
-        timeHandler = TimeHandler()
 
         access_request = await self.get_by_id(document_id=payload.access_request_id)
 
@@ -286,7 +317,7 @@ class AccessRequestServices:
             raise HTTPException(
                 status_code=400, detail="Access request already revoked"
             )
-        elif access_request.status != "granted":
+        elif access_request.status not in {"requested", "granted"}:
             raise HTTPException(
                 status_code=400,
                 detail="Invalid access request: a new request has to be made",
@@ -308,38 +339,34 @@ class AccessRequestServices:
                 detail="Access request error: requested collection does not exist",
             )
 
-        passport = await userServices.list_passport_by_user_id(
-            user_uuid=access_request.requested_by
-        )
-
-        visas = [
-            assertion.passportVisa for assertion in passport.passportVisaAssertions
-        ]
-
-        target_visa = [
-            visa
-            for visa in visas
-            if visa.visaName == f"{collection.id}:{collection.collection_name}"
-        ]
-
-        if not target_visa:
-            raise HTTPException(
-                status_code=400,
-                detail="Access request error: requested collection does not exist",
+        was_granted = access_request.status == "granted"
+        if was_granted:
+            passport = await userServices.list_passport_by_user_id(
+                user_uuid=access_request.requested_by
+            )
+            visas = [
+                assertion.passportVisa
+                for assertion in (passport.passportVisaAssertions if passport else [])
+            ]
+            target_visa = next(
+                (
+                    visa
+                    for visa in visas
+                    if visa.visaName == f"{collection.id}:{collection.collection_name}"
+                ),
+                None,
             )
 
-        target_visa = target_visa[0]
-
-        # revoke visas from user
-        await userServices.revoke_visas_from_user(
-            user_uuid=access_request.requested_by, visa_uuids=[target_visa.id]
-        )
+            if target_visa:
+                await userServices.revoke_visas_from_user(
+                    user_uuid=access_request.requested_by, visa_uuids=[target_visa.id]
+                )
 
         updated_access_request = access_request.model_copy()
 
         updated_access_request.status = "revoked"
-        updated_access_request.requested_at = int(
-            float(timeHandler.datetime_to_unix_timestamp(timeHandler.utc_now()))
+        updated_access_request.requested_at = await self._next_access_request_timestamp(
+            access_request.collection_id, access_request.requested_by
         )
         updated_access_request.id = str(uuid6.uuid7())
 
@@ -353,11 +380,18 @@ class AccessRequestServices:
 
         mailing_client = MailingClient()
 
-        mailing_client.add_subject(
-            f"Access request rejected for collection {collection.collection_name}"
-        ).add_text_body(
-            f"Your request to access the collection {collection.collection_name} was rejected by the collection's owner.\n"
-        )
+        if was_granted:
+            mailing_client.add_subject(
+                f"Access revoked for collection {collection.collection_name}"
+            ).add_text_body(
+                f"Your access to the collection {collection.collection_name} was revoked by the collection's owner.\n"
+            )
+        else:
+            mailing_client.add_subject(
+                f"Access request rejected for collection {collection.collection_name}"
+            ).add_text_body(
+                f"Your request to access the collection {collection.collection_name} was rejected by the collection's owner.\n"
+            )
         
         mailing_client.send_email(updated_access_request.requestor_email)
 
