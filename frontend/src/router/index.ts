@@ -29,9 +29,9 @@ const router = createRouter({
       component: () => import('../views/CatalogView.vue'),
     },
     {
-      path: '/settings',
-      name: 'settings',
-      component: () => import('../views/SettingsView.vue'),
+      path: '/admin-console',
+      name: 'admin-console',
+      component: () => import('../views/AdminConsoleView.vue'),
     },
     {
       path: '/user-settings',

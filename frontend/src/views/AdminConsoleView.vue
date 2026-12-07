@@ -160,7 +160,7 @@ onMounted(loadUsers)
     <div class="mx-auto w-full max-w-7xl">
       <header class="mb-8">
         <p class="text-sm font-semibold uppercase tracking-wider text-primary-600">Platform settings</p>
-        <h1 class="mt-1 text-3xl font-bold text-gray-900">Storage Settings</h1>
+        <h1 class="mt-1 text-3xl font-bold text-gray-900">Admin Console</h1>
         <p class="mt-2 text-gray-600">Manage data sources and application database access.</p>
       </header>
 
