@@ -1,9 +1,19 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from services.UserServices import UserServices
-from shared.models.users import AssertUserVisasPayload, CouchbaseUserAssertionModel, CouchbaseUserModelNoPassword, CreateUserPayload, PasswordChangeRequest, PasswordRecoveryRequest
+
+from shared.models.users import (
+    AssertUserVisasPayload,
+    CouchbaseUserAssertionModel,
+    CouchbaseUserModelNoPassword,
+    CreateUserPayload,
+    PasswordChangeRequest,
+    PasswordRecoveryRequest,
+    SignupVerificationRequest,
+    UserModel,
+)
 
 from routes.auth_routes import auth_oauth2_scheme
 
@@ -18,10 +28,55 @@ router = APIRouter(prefix="/user", tags=["User Passports"])
     response_model_exclude_none=True, 
     response_model_exclude_unset=True
 )
-async def list_all_users(_: str = Depends(auth_oauth2_scheme)) -> List[CouchbaseUserModelNoPassword]:
+async def list_all_users(request: Request, _: str = Depends(auth_oauth2_scheme)) -> List[CouchbaseUserModelNoPassword]:
+    if request.state.user_role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins can list all users.",
+        )
+
     usersService = UserServices()
     response = await usersService.list_all()
     return response
+
+
+@router.post(
+    "/admin/{user_uuid}/promote",
+    summary="Promote a user to admin",
+    response_model=CouchbaseUserModelNoPassword,
+    response_model_exclude_none=True,
+    response_model_exclude_unset=True,
+)
+async def promote_user_to_admin(user_uuid: str, request: Request) -> CouchbaseUserModelNoPassword:
+    if request.state.user_role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins can change user roles.",
+        )
+
+    usersService = UserServices()
+    return await usersService.promote_user_to_admin(user_uuid=user_uuid)
+
+
+@router.post(
+    "/admin/{user_uuid}/demote",
+    summary="Remove admin role from a user",
+    response_model=CouchbaseUserModelNoPassword,
+    response_model_exclude_none=True,
+    response_model_exclude_unset=True,
+)
+async def demote_user_from_admin(user_uuid: str, request: Request) -> CouchbaseUserModelNoPassword:
+    if request.state.user_role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins can change user roles.",
+        )
+
+    usersService = UserServices()
+    return await usersService.demote_user_from_admin(
+        user_uuid=user_uuid,
+        requestor_id=request.state.user,
+    )
 
 
 @router.get(
@@ -37,6 +92,26 @@ async def list_user_details_by_id(user_uuid: str, _: str = Depends(auth_oauth2_s
     return response
 
 
+@router.patch(
+    "/id/{user_uuid}",
+    summary="Update your user details",
+    response_model=CouchbaseUserModelNoPassword,
+    response_model_exclude_none=True,
+    response_model_exclude_unset=True,
+)
+async def update_user_details(
+    user_uuid: str,
+    payload: UserModel,
+    request: Request,
+) -> CouchbaseUserModelNoPassword:
+    usersService = UserServices()
+    return await usersService.update_user(
+        user_uuid=user_uuid,
+        payload=payload,
+        requestor_id=request.state.user,
+    )
+
+
 @router.get("/visas/{user_uuid}", summary="Get User Visas by Id", response_model=CouchbaseUserAssertionModel)
 async def list_user_visas(user_uuid: str, _: str = Depends(auth_oauth2_scheme)) -> CouchbaseUserAssertionModel:
     usersService = UserServices()
@@ -44,14 +119,20 @@ async def list_user_visas(user_uuid: str, _: str = Depends(auth_oauth2_scheme)) 
     return response
 
 
-@router.post("/create", summary="Create User", response_model=CouchbaseUserModelNoPassword, response_model_exclude_none=True, response_model_exclude_unset=True)
+@router.post("/create", summary="Request account signup", response_model=str)
 async def create_users(
    payload: CreateUserPayload
-) -> CouchbaseUserModelNoPassword:
+) -> str:
     
     usersService = UserServices()
     response = await usersService.create_user(payload)
     return response
+
+
+@router.post("/create/confirm", summary="Verify email and create account", response_model=CouchbaseUserModelNoPassword, response_model_exclude_none=True, response_model_exclude_unset=True)
+async def confirm_user_signup(payload: SignupVerificationRequest) -> CouchbaseUserModelNoPassword:
+    usersService = UserServices()
+    return await usersService.confirm_user_signup(payload)
 
 
 @router.put("/{user_uuid}/visas/grant", summary="Grant visas to users", response_model=CouchbaseUserAssertionModel)

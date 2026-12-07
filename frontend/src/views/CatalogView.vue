@@ -10,44 +10,44 @@ import CollectionsTable from '@/components/catalog/CollectionsTable.vue'
 </script>
 
 <template>
-  <div id="container" class="flex flex-col items-center w-full bg-stone-100">
+  <div id="container" class="min-h-full bg-stone-100 px-5 py-8 sm:px-8 lg:px-10">
     <Toast />
-    <div
-      id="row-1"
-      class="card w-[80%] mt-10 shadow-md flex justify-center items-center py-10 bg-white"
-    >
-      <i class="pi pi-book text-3xl text-primary-500 mr-5"></i>
-      <p class="font-abel text-3xl text-primary-500 font-bold">CATALOG</p>
-    </div>
+    <div class="mx-auto w-full max-w-7xl">
+      <header class="mb-8">
+        <p class="text-sm font-semibold uppercase tracking-wider text-primary-600">Open Health Lake</p>
+        <h1 class="mt-1 text-3xl font-bold text-gray-900">Catalog</h1>
+        <p class="mt-2 text-gray-600">Browse collections and manage the data you own.</p>
+      </header>
 
-    <div class="card w-[80%] h-full shadow-md my-5 flex flex-col overflow-hidden">
-      <Tabs value="0" class="flex-1 flex flex-col" lazy select-on-focus>
-        <TabList class="bg-none">
-          <Tab value="0">All Collections</Tab>
-          <Tab value="1">My Collections</Tab>
-          <!-- <Tab value="2">All Files</Tab> -->
-        </TabList>
-        <TabPanels class="flex-1">
-          <TabPanel value="0" class="h-full flex flex-col justify-center items-center">
-            <div class="w-[90%] h-full">
-              <CollectionsTable viewmode="all" />
-            </div>
-          </TabPanel>
-          <TabPanel value="1" class="h-full flex flex-col justify-center items-center">
-            <div class="w-[90%] h-full">
-              <CollectionsTable viewmode="my" />
-            </div>
-          </TabPanel>
-          <TabPanel
-            value="2"
-            class="h-full flex-1 flex justify-center items-center overflow-hidden"
-          >
-            <!-- <div class="w-[90%] h-full">
+      <div class="card flex h-full flex-col overflow-hidden shadow-md">
+        <Tabs value="0" class="flex-1 flex flex-col" lazy select-on-focus>
+          <TabList class="bg-none">
+            <Tab value="0">All Collections</Tab>
+            <Tab value="1">My Collections</Tab>
+            <!-- <Tab value="2">All Files</Tab> -->
+          </TabList>
+          <TabPanels class="flex-1">
+            <TabPanel value="0" class="h-full flex flex-col justify-center items-center">
+              <div class="w-[90%] h-full">
+                <CollectionsTable viewmode="all" />
+              </div>
+            </TabPanel>
+            <TabPanel value="1" class="h-full flex flex-col justify-center items-center">
+              <div class="w-[90%] h-full">
+                <CollectionsTable viewmode="my" />
+              </div>
+            </TabPanel>
+            <TabPanel
+              value="2"
+              class="h-full flex-1 flex justify-center items-center overflow-hidden"
+            >
+              <!-- <div class="w-[90%] h-full">
               <FilesTable />
             </div> -->
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
+      </div>
     </div>
   </div>
 </template>

@@ -12,5 +12,7 @@ no_auth_routes_list=[
 ]
 
 admin_routes_list = [
-  "/credentials"
+  "/credentials",
+  "/user/all",
+  "/user/admin",
 ]

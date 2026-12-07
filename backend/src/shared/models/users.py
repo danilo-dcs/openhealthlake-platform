@@ -8,6 +8,7 @@ class CreateUserPayload(BaseModel):
     name: str
     password: str
     email: str
+    affiliation: Optional[str] = None
     active: Optional[bool] = True
     role: Optional[Literal["admin", "user"]] = "user"
 
@@ -18,6 +19,7 @@ class UserModel(BaseModel):
     active: Optional[bool] = None
     role: Optional[Literal["admin", "user"]] = "user"
     location: Optional[str] = None
+    affiliation: Optional[str] = None
 
 class CouchbaseUserModel(UserModel):
     id: str
@@ -38,6 +40,16 @@ class PasswordRecoveryModel(BaseModel):
     role: Optional[Literal["admin", "user"]] = "user"
     location: Optional[str] = None
     expires_at: Optional[int] = None
+
+class SignupVerificationModel(BaseModel):
+    name: str
+    email: str
+    password: str
+    affiliation: Optional[str] = None
+    expires_at: int
+
+class SignupVerificationRequest(BaseModel):
+    token: str
 
 class CouchbaseUserModelNoPassword(CouchbaseUserModel):
     @classmethod

@@ -16,7 +16,10 @@ from shared.models.users import (
     PassportUserAssertionModel,
     PasswordChangeRequest,
     PasswordRecoveryModel,
-    PasswordRecoveryRequest
+    PasswordRecoveryRequest,
+    SignupVerificationModel,
+    SignupVerificationRequest,
+    UserModel,
 )
 from shared.models.visas import PassportVisaAssertion, VisaModel
 from shared.handlers.CouchbaseQueryBuilder import CouchbaseQueryBuilder
@@ -36,6 +39,122 @@ class UserServices:
             scope=self.scope,
         )
         self.passport_broker_url = settings.PASSPORT_BROKER_SERVICE_URL
+
+    async def promote_user_to_admin(self, user_uuid: str) -> CouchbaseUserModelNoPassword:
+        user = await self.list_info_by_user_id(user_uuid=user_uuid)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"User {user_uuid} not found.",
+            )
+
+        full_user = await self.list_by_email(email=user.email)
+        if full_user.role != "admin":
+            updated_user = full_user.model_copy(update={"role": "admin"})
+            await self.couchbaseRepo.upsert_document(
+                collection_name="info",
+                key=user_uuid,
+                value=updated_user.model_dump(exclude_none=True, exclude_unset=True),
+            )
+            full_user = updated_user
+
+            mailingClient = MailingClient()
+            mailingClient.add_subject(
+                "Your OpenHealthLake account is now an admin"
+            ).add_html_body(
+                f"""<p>Hi {full_user.name or 'there'},</p>
+                <br>
+                <p>Your OpenHealthLake account has been granted admin access.</p>
+                <p>You can now manage platform settings and user roles after signing in.</p>
+                <br>
+                <p>The OpenHealthLake Team</p>
+                """
+            )
+
+            if not mailingClient.send_email(full_user.email):
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Admin access was granted, but the notification email could not be sent.",
+                )
+
+        return CouchbaseUserModelNoPassword.from_full_model(full_user)
+
+    async def demote_user_from_admin(
+        self, user_uuid: str, requestor_id: str
+    ) -> CouchbaseUserModelNoPassword:
+        if user_uuid == requestor_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="You cannot remove your own admin role here.",
+            )
+
+        user = await self.list_info_by_user_id(user_uuid=user_uuid)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"User {user_uuid} not found.",
+            )
+
+        full_user = await self.list_by_email(email=user.email)
+        if full_user.role == "admin":
+            updated_user = full_user.model_copy(update={"role": "user"})
+            await self.couchbaseRepo.upsert_document(
+                collection_name="info",
+                key=user_uuid,
+                value=updated_user.model_dump(exclude_none=True, exclude_unset=True),
+            )
+            full_user = updated_user
+
+        return CouchbaseUserModelNoPassword.from_full_model(full_user)
+
+    async def update_user(
+        self, user_uuid: str, payload: UserModel, requestor_id: str
+    ) -> CouchbaseUserModelNoPassword:
+        if user_uuid != requestor_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only update your own account.",
+            )
+
+        current_user = await self.list_info_by_user_id(user_uuid=user_uuid)
+
+        if not current_user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"User {user_uuid} not found.",
+            )
+
+        updates = payload.model_dump(exclude_unset=True)
+
+        editable_fields = {"name", "email", "affiliation", "location"}
+
+        updates = {key: value for key, value in updates.items() if key in editable_fields}
+
+        if not updates:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Provide at least one editable user detail.",
+            )
+
+        if "email" in updates and updates["email"] != current_user.email:
+            existing_user = await self.list_by_email(email=updates["email"])
+            if existing_user:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"User {updates['email']} already exists!",
+                )
+
+        full_user = await self.list_by_email(email=current_user.email)
+
+        updated_user = full_user.model_copy(update=updates)
+
+        await self.couchbaseRepo.upsert_document(
+            collection_name="info",
+            key=user_uuid,
+            value=updated_user.model_dump(exclude_none=True, exclude_unset=True),
+        )
+
+        return CouchbaseUserModelNoPassword.from_full_model(updated_user)
 
     async def delete_user(self, user_uuid: str, requestor_id: str, requestor_role: str, new_owner_id: str = None) -> str:
         from services.CatalogServices import CatalogServices
@@ -98,7 +217,7 @@ class UserServices:
 
     async def create_user(
         self, payload: CreateUserPayload
-    ) -> CouchbaseUserModelNoPassword:
+    ) -> str:
         from services.AuthServices import AuthServices
 
         user_search = await self.list_by_email(email=payload.email)
@@ -111,17 +230,77 @@ class UserServices:
 
         authServices = AuthServices()
 
-        user_id = str(uuid6.uuid7())
+        expires_at = int((datetime.now() + timedelta(minutes=30)).timestamp())
 
-        hashed_password = authServices.word_to_hash(payload.password)
+        verification_token = EncryptionHandler().encrypt_credentials(
+            SignupVerificationModel(
+                name=payload.name,
+                email=payload.email,
+                password=authServices.word_to_hash(payload.password),
+                affiliation=payload.affiliation,
+                expires_at=expires_at,
+            ).model_dump()
+        )
+
+        mailingClient = MailingClient()
+
+        mailingClient.add_subject(
+            "Verify your OpenHealthLake account"
+        ).add_html_body(
+            f"""<p>Hi {payload.name},</p>
+            <br>
+            <p>Copy the verification token below and paste it into the signup form to verify your email and create your account. The token expires in 30 minutes.</p>
+            <p><i>{verification_token}</i></p>
+            <br>
+            <p>The OpenHealthLake Team</p>
+            """
+        )
+
+        if not mailingClient.send_email(payload.email):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Unable to send the signup verification email.",
+            )
+
+        return payload.email
+
+    async def confirm_user_signup(
+        self, payload: SignupVerificationRequest
+    ) -> CouchbaseUserModelNoPassword:
+        from cryptography.fernet import InvalidToken
+
+        try:
+            decoded_token = EncryptionHandler().decrypt_credentials(payload.token)
+            signup = SignupVerificationModel(**decoded_token)
+
+        except (InvalidToken, ValueError, TypeError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid signup verification token.",
+            )
+
+        if int(datetime.now().timestamp()) > signup.expires_at:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Expired signup verification token. Restart the sign up form from the begining.",
+            )
+
+        if await self.list_by_email(signup.email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"User {signup.email} already exists!",
+            )
+
+        user_id = str(uuid6.uuid7())
 
         full_payload = CouchbaseUserModel(
             id=user_id,
-            name=payload.name,
-            email=payload.email,
-            password=hashed_password,
+            name=signup.name,
+            email=signup.email,
+            password=signup.password,
+            affiliation=signup.affiliation,
             active=True,
-            role="user"
+            role="user",
         )
 
         await self.couchbaseRepo.create_document(
@@ -130,22 +309,16 @@ class UserServices:
             value=full_payload.model_dump(exclude_none=True, exclude_unset=True),
         )
 
-        passport_broker_url = (
-            f"{self.passport_broker_url}/admin/ga4gh/passport/v1/users"
-        )
+        passport_broker_url = f"{self.passport_broker_url}/admin/ga4gh/passport/v1/users"
 
-        data = dict(id=user_id)
-
-        _ = requests.post(url=passport_broker_url, json=data)
+        requests.post(url=passport_broker_url, json={"id": user_id})
 
         settings = EnvSettings()
-
         mailingClient = MailingClient()
-
         mailingClient.add_subject(
             "Welcome to the Lakehouse Database"
         ).add_html_body(
-            f"""<h2>Hi {full_payload.name}!</h2> 
+            f"""<h2>Hi {full_payload.name}!</h2>
             <br> 
             <p>Your account has been successfully created in the OpenHealthLake platform</p>
             <p>To get started please see the 
@@ -159,16 +332,11 @@ class UserServices:
             """
         )
         
-        try:
-            mailingClient.send_email(
-                full_payload.email
-            )
-        except Exception as _:
-            HTTPException(
+        if not mailingClient.send_email(full_payload.email):
+            raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="User was created with success but mailing system failed to send a confirmation email to the user."
+                detail="User was created successfully, but the confirmation email could not be sent.",
             )
-        
 
         return CouchbaseUserModelNoPassword.from_full_model(full_payload)
 
@@ -585,6 +753,3 @@ class UserServices:
             updated_collections.append(updated_record)
 
         return updated_collections
-    
-    # TODO implement update users
-    # async def update_user() -> dict:

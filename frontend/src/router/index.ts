@@ -34,6 +34,11 @@ const router = createRouter({
       component: () => import('../views/SettingsView.vue'),
     },
     {
+      path: '/user-settings',
+      name: 'user-settings',
+      component: () => import('../views/UserSettingsView.vue'),
+    },
+    {
       path: '/passports',
       name: 'passports',
       component: () => import('../views/PassportsView.vue'),

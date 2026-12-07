@@ -24,21 +24,13 @@ const form = ref({
   email: '',
   password: '',
   confirmPassword: '',
+  verificationToken: '',
 })
 
+const verificationPending = ref(false)
+
 const createUserRequest = async (userData: CreateUserPayload) => {
-  try {
-    const url = `/user/create`
-    await apiRequestHandler<any>(url, 'POST', userData)
-  } catch (error) {
-    console.error('Fetch error:', error)
-    toast.add({
-      severity: 'error',
-      summary: 'Unable to reach server',
-      detail: String(error),
-      life: 4000,
-    })
-  }
+  return apiRequestHandler<string>('/user/create', 'POST', userData)
 }
 
 const handleSubmit = async () => {
@@ -55,6 +47,7 @@ const handleSubmit = async () => {
       detail: 'Please fill all fields',
       life: 3000,
     })
+    return
   }
 
   if (form.value.password !== form.value.confirmPassword) {
@@ -67,21 +60,60 @@ const handleSubmit = async () => {
     return
   }
 
-  await createUserRequest({
-    name: form.value.name,
-    affiliation: form.value.affiliation,
-    email: form.value.email,
-    password: form.value.password,
-  })
+  try {
+    await createUserRequest({
+      name: form.value.name,
+      affiliation: form.value.affiliation,
+      email: form.value.email,
+      password: form.value.password,
+    })
+    verificationPending.value = true
+    toast.add({
+      severity: 'success',
+      summary: 'Verification email sent',
+      detail: 'Copy the token from your email and enter it below to create your account.',
+      life: 5000,
+    })
+  } catch (error) {
+    toast.add({
+      severity: 'error',
+      summary: 'Unable to start signup',
+      detail: String(error),
+      life: 5000,
+    })
+  }
+}
 
-  toast.add({
-    severity: 'success',
-    summary: 'User created successfully',
-    detail: 'Please login with your new account',
-    life: 4000,
-  })
+const handleVerifySignup = async () => {
+  if (!form.value.verificationToken.trim()) {
+    toast.add({
+      severity: 'warn',
+      summary: 'Missing token',
+      detail: 'Paste the verification token from your email.',
+      life: 3000,
+    })
+    return
+  }
 
-  closeDialog()
+  try {
+    await apiRequestHandler('/user/create/confirm', 'POST', {
+      token: form.value.verificationToken.trim(),
+    })
+    toast.add({
+      severity: 'success',
+      summary: 'Account created successfully',
+      detail: 'A confirmation email has been sent. You can now log in.',
+      life: 5000,
+    })
+    closeDialog()
+  } catch (error) {
+    toast.add({
+      severity: 'error',
+      summary: 'Signup verification failed',
+      detail: String(error),
+      life: 5000,
+    })
+  }
 }
 
 const closeDialog = () => {
@@ -91,7 +123,7 @@ const closeDialog = () => {
 
 <template>
   <div>
-    <div class="w-full space-y-5">
+    <div v-if="!verificationPending" class="w-full space-y-5">
       <InputGroup>
         <InputGroupAddon>
           <i class="pi pi-user text-[#3986c2]"></i>
@@ -166,7 +198,29 @@ const closeDialog = () => {
       />
     </div>
 
-    <p class="text-gray-500 text-sm mt-8">
+    <div v-else class="w-full space-y-5">
+      <p class="text-center text-gray-700">
+        We sent a verification token to <strong>{{ form.email }}</strong>. Paste it below to verify your email and create your account.
+      </p>
+      <InputGroup>
+        <InputGroupAddon>
+          <i class="pi pi-key text-[#3986c2]"></i>
+        </InputGroupAddon>
+        <InputText
+          v-model="form.verificationToken"
+          placeholder="Email verification token"
+          class="w-full border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#3986c2]"
+          autocomplete="one-time-code"
+        />
+      </InputGroup>
+      <Button
+        label="Verify email and create account"
+        class="w-full border-none bg-[#3986c2] hover:bg-[#4a92cf] text-white font-semibold py-2 rounded-md shadow-md"
+        @click="handleVerifySignup"
+      />
+    </div>
+
+    <p v-if="!verificationPending" class="text-gray-500 text-sm mt-8">
       Already have an account?
       <Button to="/login" variant="text" size="small" @click="closeDialog()"> Login here </Button>
     </p>

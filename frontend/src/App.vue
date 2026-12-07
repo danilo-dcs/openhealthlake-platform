@@ -59,14 +59,24 @@ const logout = async () => {
         </RouterLink>
 
         <RouterLink
+          to="/user-settings"
+          aria-label="User Settings"
+          class="flex items-center justify-center gap-3 rounded-lg px-2 py-3 font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white sm:justify-start sm:px-4"
+          active-class="!bg-primary-600 !text-white shadow-md"
+        >
+          <i class="pi pi-user-edit" aria-hidden="true"></i>
+          <span class="hidden sm:inline">User Settings</span>
+        </RouterLink>
+
+        <RouterLink
           v-if="canManageSettings"
           to="/settings"
-          aria-label="Settings"
+          aria-label="Admin Settings"
           class="flex items-center justify-center gap-3 rounded-lg px-2 py-3 font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white sm:justify-start sm:px-4"
           active-class="!bg-primary-600 !text-white shadow-md"
         >
           <i class="pi pi-cog" aria-hidden="true"></i>
-          <span class="hidden sm:inline">Settings</span>
+          <span class="hidden sm:inline">Admin Settings</span>
         </RouterLink>
       </nav>
 
