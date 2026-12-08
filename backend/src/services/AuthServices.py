@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal
-from jose import ExpiredSignatureError, JWTError, jwt
+import jwt
+from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
 from passlib.context import CryptContext
 
 from fastapi import HTTPException, status, Response
@@ -105,7 +106,7 @@ class AuthServices:
                 detail="Token has expired",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        except JWTError:
+        except InvalidTokenError:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token",
