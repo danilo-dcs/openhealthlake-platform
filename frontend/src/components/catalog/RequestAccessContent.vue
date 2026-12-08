@@ -48,7 +48,9 @@ let activePdfRenderTask: RenderTask | undefined
 let pdfRenderVersion = 0
 const hasDua = computed(() => Boolean(collection.value?.dua))
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+const pdfWorkerUrlWithCacheBust = new URL(pdfWorkerUrl, window.location.href)
+pdfWorkerUrlWithCacheBust.searchParams.set('mime-fix', '1')
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrlWithCacheBust.toString()
 
 // LIFECYCLE
 onMounted(() => {
