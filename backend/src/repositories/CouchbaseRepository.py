@@ -160,10 +160,12 @@ class CouchbaseRepository:
 
         return scopes
 
-    async def query(self, statement: str):
+    async def query(self, statement: str, args: list | None = None):
         url = f"{self.base_url}:{CouchbaseRepository.QUERY_PORT}/query/service"
 
         payload = {"statement": statement}
+        if args is not None:
+            payload["args"] = args
 
         response = await self.__request_handler__(url=url, method="POST", json=payload)
 

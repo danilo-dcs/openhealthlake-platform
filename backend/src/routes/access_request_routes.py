@@ -74,10 +74,14 @@ async def revoke_access_request(
 )
 async def list_by_owner_and_collection(
     payload: AccessRequestSearchPayload, 
+    request: Request,
     _: str = Depends(auth_oauth2_scheme)
 ) -> AccessRequestSearchResponse:
     accessRequestServices = AccessRequestServices()
-    response = await accessRequestServices.search_by_owner_and_collections(payload=payload)
+    response = await accessRequestServices.search_by_owner_and_collections(
+        payload=payload,
+        user_id=request.state.user,
+    )
     return AccessRequestSearchResponse(access_requests=response)
 
 

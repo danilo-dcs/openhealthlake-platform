@@ -34,7 +34,8 @@ class AccessRequestServices:
             AccessRequestSearchPayload(
                 collection_id=collection_id,
                 requested_by=requested_by,
-            )
+            ),
+            user_id=requested_by,
         )
         latest_timestamp = max(
             (request.requested_at or 0 for request in existing_requests),
@@ -404,20 +405,23 @@ class AccessRequestServices:
         return updated_access_request
 
     async def search_by_owner_and_collections(
-        self, payload: AccessRequestSearchPayload
+        self, payload: AccessRequestSearchPayload, user_id: str
     ) -> List[CouchbaseAccessRequestModel]:
         dumped_payload = payload.model_dump(
             exclude_defaults=True, exclude_none=True, exclude_unset=True
         )
 
         querybuilder = self.queryBuilder.instance_copy(deep=True)
+        query_args = [user_id]
+        querybuilder.filters.append("(owner_id = $1 OR requested_by = $1)")
 
         for key, value in dumped_payload.items():
-            querybuilder.where(field=key, op="=", value=value)
+            query_args.append(value)
+            querybuilder.filters.append(f"`{key}` = ${len(query_args)}")
 
         query = querybuilder.order_by_field("requested_at", direction="DESC").build()
 
-        results = await self.couchbaseRepo.query(statement=query)
+        results = await self.couchbaseRepo.query(statement=query, args=query_args)
 
         if not results:
             return list()

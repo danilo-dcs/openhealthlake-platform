@@ -458,7 +458,8 @@ class CatalogServices:
             collection_id=collection_record.id
         )
         access_requests = await accessRequestService.search_by_owner_and_collections(
-            payload=access_request_filters
+            payload=access_request_filters,
+            user_id=user_id,
         )
 
         for access_request in access_requests:
