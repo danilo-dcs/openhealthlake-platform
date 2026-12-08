@@ -111,7 +111,7 @@ services:
     container_name: ohl-backend
     build:
       context: ./backend
-      dockerfile: Dockerfile.dev
+      dockerfile: Dockerfile.prod
       secrets:
         - cert_ca
     ports:
@@ -145,14 +145,14 @@ services:
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile.dev
+      dockerfile: Dockerfile.prod
       secrets:
         - cert_ca
     container_name: ohl-frontend
     networks:
       ohl-app-network:
         aliases:
-          - frontend.pathotrack.health
+          - ohl.pathotrack.health
 
     depends_on:
       - backend
