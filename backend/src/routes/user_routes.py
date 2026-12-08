@@ -139,20 +139,30 @@ async def confirm_user_signup(payload: SignupVerificationRequest) -> CouchbaseUs
 async def grant_user_visas(
     user_uuid: str,
     payload: AssertUserVisasPayload,
+    request: Request,
     _: str = Depends(auth_oauth2_scheme)
 ) -> CouchbaseUserAssertionModel:
     usersService = UserServices()
-    response = await usersService.grant_visas_to_user(user_uuid=user_uuid, visa_uuids=payload.visas_uuids)
+    response = await usersService.grant_visas_to_user(
+        user_uuid=user_uuid,
+        visa_uuids=payload.visas_uuids,
+        requestor_id=request.state.user,
+    )
     return response
 
 @router.put("/{user_uuid}/visas/revoke", summary="Grant visas to users", response_model=CouchbaseUserAssertionModel)
 async def revoke_user_visas(
     user_uuid: str,
     payload: AssertUserVisasPayload,
+    request: Request,
     _: str = Depends(auth_oauth2_scheme)
 ) -> CouchbaseUserAssertionModel:
     usersService = UserServices()
-    response = await usersService.revoke_visas_from_user(user_uuid=user_uuid, visa_uuids=payload.visas_uuids)
+    response = await usersService.revoke_visas_from_user(
+        user_uuid=user_uuid,
+        visa_uuids=payload.visas_uuids,
+        requestor_id=request.state.user,
+    )
     return response
 
 @router.post(

@@ -286,7 +286,11 @@ class CollectionServices:
 
         await credentialServices.grant_credential_to_visa(credential_uuid=target_credential[0].id, visa_uuid=visa_item.id)
 
-        await userServices.grant_visas_to_user(user_uuid=user_id, visa_uuids=[visa_item.id])
+        await userServices.grant_visas_to_user(
+            user_uuid=user_id,
+            visa_uuids=[visa_item.id],
+            requestor_id=user_id,
+        )
         
         return CreateCollectionResponse(
             associated_visa=visa_item,

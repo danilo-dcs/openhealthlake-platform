@@ -93,7 +93,9 @@ class AccessRequestServices:
             )
 
         await user_services.grant_visas_to_user(
-            user_uuid=invited_user.id, visa_uuids=[target_visa.id]
+            user_uuid=invited_user.id,
+            visa_uuids=[target_visa.id],
+            requestor_id=owner_id,
         )
 
         owner_email = (collection.inserted_by or "").partition(":")[2]
@@ -269,7 +271,9 @@ class AccessRequestServices:
         target_visa = target_visa[0]
 
         await userServices.grant_visas_to_user(
-            user_uuid=access_request.requested_by, visa_uuids=[target_visa.id]
+            user_uuid=access_request.requested_by,
+            visa_uuids=[target_visa.id],
+            requestor_id=user_id,
         )
 
         updated_access_request = access_request.model_copy()
@@ -359,7 +363,9 @@ class AccessRequestServices:
 
             if target_visa:
                 await userServices.revoke_visas_from_user(
-                    user_uuid=access_request.requested_by, visa_uuids=[target_visa.id]
+                    user_uuid=access_request.requested_by,
+                    visa_uuids=[target_visa.id],
+                    requestor_id=user_id,
                 )
 
         updated_access_request = access_request.model_copy()

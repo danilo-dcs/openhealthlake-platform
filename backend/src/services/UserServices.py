@@ -434,7 +434,7 @@ class UserServices:
         return response
 
     async def grant_visas_to_user(
-        self, user_uuid: str, visa_uuids: list[str]
+        self, user_uuid: str, visa_uuids: list[str], requestor_id: str
     ) -> CouchbaseUserAssertionModel:
         from services.VisasServices import VisaServices  # To avoid circular import
 
@@ -457,6 +457,12 @@ class UserServices:
         for id in visa_uuids:
             response = await visaServices.get_by_id(visa_uuid=id)
             if response:
+                visa_issuer_id = (response.visaIssuer or "").split(":", 1)[0]
+                if visa_issuer_id != requestor_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Only the collection owner can grant access to this visa.",
+                    )
                 visas.append(
                     VisaModel(
                         id=response.id,
@@ -533,7 +539,7 @@ class UserServices:
         return new_couchbase_payload
 
     async def revoke_visas_from_user(
-        self, user_uuid: str, visa_uuids: list[str]
+        self, user_uuid: str, visa_uuids: list[str], requestor_id: str
     ) -> CouchbaseUserAssertionModel:
         from services.VisasServices import VisaServices  # To avoid cisrcular import
 
@@ -556,6 +562,12 @@ class UserServices:
         for id in visa_uuids:
             response = await visaServices.get_by_id(visa_uuid=id)
             if response:
+                visa_issuer_id = (response.visaIssuer or "").split(":", 1)[0]
+                if visa_issuer_id != requestor_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Only the collection owner can revoke access to this visa.",
+                    )
                 visas.append(response)
             else:
                 invalid_visas.append(id)
@@ -742,7 +754,11 @@ class UserServices:
                 if assertion.passportVisa.visaName in transferable_visa_names
             ]
 
-            new_user_passport = await self.grant_visas_to_user(user_uuid=new_owner_id, visa_uuids=transferable_visa_ids)
+            new_user_passport = await self.grant_visas_to_user(
+                user_uuid=new_owner_id,
+                visa_uuids=transferable_visa_ids,
+                requestor_id=owner_id,
+            )
 
             if not new_user_passport:
                 raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to assign visas to new owner")

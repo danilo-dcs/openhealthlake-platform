@@ -53,8 +53,18 @@ class VisaServices:
             user_visas_map = response
 
             for user_visas in user_visas_map:
+                issuer = next(
+                    (
+                        assertion.passportVisa.visaIssuer
+                        for assertion in (user_visas.passportVisaAssertions or [])
+                        if assertion.passportVisa.id == visa_uuid
+                    ),
+                    "",
+                )
                 await userServices.revoke_visas_from_user(
-                    user_uuid=user_visas.user_uuid, visa_uuids=[visa_uuid]
+                    user_uuid=user_visas.user_uuid,
+                    visa_uuids=[visa_uuid],
+                    requestor_id=issuer.split(":", 1)[0],
                 )
 
         # Removing visa from credentials document records
