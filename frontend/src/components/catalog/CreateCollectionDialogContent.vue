@@ -213,7 +213,7 @@ const saveCollection = async () => {
     duaFile.value = null
     duaFileError.value = ''
   } catch (err) {
-    if (stagedDuaId) {
+    if (stagedDuaId && newCollection.value.storage_type && newCollection.value.bucket_name) {
       const cleanupParams = new URLSearchParams({
         storage_type: newCollection.value.storage_type,
         bucket_name: newCollection.value.bucket_name,

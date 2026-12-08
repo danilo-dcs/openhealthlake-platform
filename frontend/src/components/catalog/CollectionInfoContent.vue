@@ -186,7 +186,7 @@ const openUploadFileDialog = (data: CatalogCollectionRecord) => {
             size="small"
             v-tooltip.bottom="'Add file'"
             class="py-1 px-3"
-            @click="openUploadFileDialog(collection)"
+            @click="collection && openUploadFileDialog(collection)"
           >
             <i class="pi pi-upload mr-2"></i>
             <span class="hidden sm:inline">Upload File</span>

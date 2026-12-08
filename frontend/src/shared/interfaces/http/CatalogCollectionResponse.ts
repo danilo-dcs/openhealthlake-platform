@@ -1,6 +1,7 @@
 export interface CatalogCollectionRecord {
   collection_name: string
   storage_type: string
+  bucket?: string
   inserted_by: string
   inserted_at: number
   status: string
