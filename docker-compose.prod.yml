@@ -4,12 +4,12 @@ services:
     hostname: ohl-couchbase.local
     container_name: ohl-couchbase
     ports:
-      - 8091:8091 # couchbase admin client
-      - 8092:8092 # couchbase query client
-      - 8093:8093 # couchbase index service
-      - 8094:8094 # couchbase query service
-      - 11210:11210 # client data access
-      - 18091:18091 # couchbase admin client https
+      - 4600:8091 # couchbase admin client
+      - 4601:8092 # couchbase query client
+      - 4602:8093 # couchbase index service
+      - 4603:8094 # couchbase query service
+      - 4610:11210 # client data access
+      - 4611:18091 # couchbase admin client https
     restart: always
     environment:
       COUCHBASE_ADMINISTRATOR_USERNAME: ${COUCHBASE_USER}
@@ -34,8 +34,8 @@ services:
     image: quay.io/minio/aistor/minio:latest
     container_name: ohl-minio
     ports:
-      - '9000:9000'
-      - '9001:9001'
+      - '4900:9000'
+      - '4901:9001'
     environment:
       MINIO_ROOT_USER: ${MINIO_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
@@ -159,7 +159,7 @@ services:
     expose:
       - '80'
     ports:
-      - '8080:80'
+      - '4080:80'
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://localhost:80']
       interval: 30s
