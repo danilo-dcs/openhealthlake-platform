@@ -71,10 +71,12 @@ services:
       COUCHBASE_PASSWORD: ${COUCHBASE_PASSWORD}
       COUCHBASE_BUCKET: ${COUCHBASE_BUCKET}
       COUCHBASE_TOTAL_MEMORY_QUOTA: ${COUCHBASE_TOTAL_MEMORY_QUOTA}
+    secrets:
+      - cert_ca
     volumes:
       - ./deploy/initialize_couchbase.sh:/scripts/initialize_couchbase.sh:ro
     entrypoint: ["/bin/sh", "-c"]
-    command: ["apk add --no-cache curl && exec /bin/sh /scripts/initialize_couchbase.sh"]
+    command: ["cat /run/secrets/cert_ca >> /etc/ssl/cert.pem && apk add --no-cache curl && exec /bin/sh /scripts/initialize_couchbase.sh"]
     restart: "no"
 
   initialize-minio:
@@ -88,10 +90,12 @@ services:
       MINIO_PORT: 9000
       MINIO_USER: ${MINIO_USER}
       MINIO_PASSWORD: ${MINIO_PASSWORD}
+    secrets:
+      - cert_ca
     volumes:
       - ./deploy/initialize_minio.sh:/scripts/initialize_minio.sh:ro
     entrypoint: ["/bin/sh", "-c"]
-    command: ["apk add --no-cache minio-client && exec /bin/sh /scripts/initialize_minio.sh"]
+    command: ["cat /run/secrets/cert_ca >> /etc/ssl/cert.pem && apk add --no-cache minio-client && exec /bin/sh /scripts/initialize_minio.sh"]
     networks:
       - ohl-minio-network
     restart: "no"
