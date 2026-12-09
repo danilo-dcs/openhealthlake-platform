@@ -12,8 +12,7 @@ RUN mkdir -p /tmp/api/downloads
 # Add CA from Compose build secret
 RUN --mount=type=secret,id=cert_ca \
     cp /run/secrets/cert_ca /usr/local/share/ca-certificates/cert_ca.crt && \
-    update-ca-certificates && \
-    conda config --system --set ssl_verify /etc/ssl/certs/ca-certificates.crt
+    update-ca-certificates
 
 # Tell Python/OpenSSL/requests to use the system CA bundle
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \

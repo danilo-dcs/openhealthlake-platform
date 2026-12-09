@@ -3,10 +3,10 @@ FROM node:lts-alpine as build-stage
 
 WORKDIR /app
 
-RUN apk add --no-cache ca-certificates
-
-# Requires BuildKit and a build secret named "cert_ca"
+# Trust the server CA before apk contacts Alpine's package repositories.
 RUN --mount=type=secret,id=cert_ca \
+    cat /run/secrets/cert_ca >> /etc/ssl/cert.pem && \
+    apk add --no-cache ca-certificates && \
     cp /run/secrets/cert_ca /usr/local/share/ca-certificates/cert_ca.crt && \
     update-ca-certificates
 
